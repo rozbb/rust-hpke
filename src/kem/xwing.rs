@@ -15,7 +15,7 @@ use rand_core::CryptoRng;
 use shake::Shake256;
 use subtle::{Choice, ConstantTimeEq};
 use x_wing::{
-    Decapsulator, KeyExport, TryKeyInit,
+    Decapsulator, KeyExport, KeyInit, TryKeyInit,
     kem::{Decapsulate, TryDecapsulate},
 };
 use zeroize::Zeroize;
@@ -44,17 +44,9 @@ impl Serializable for PrivateKey {
 
 impl Deserializable for PrivateKey {
     fn from_bytes(encoded: &[u8]) -> Result<Self, HpkeError> {
-        // Check the input buf length is correct and error if not
-        enforce_equal_len(Self::OutputSize::USIZE, encoded.len())?;
-
-        // Copy to a fixed-size array
-        let mut arr = [0u8; Self::OutputSize::USIZE];
-        arr.copy_from_slice(encoded);
-
-        let sk = PrivateKey(arr.into());
-        arr.zeroize();
-
-        Ok(sk)
+        x_wing::DecapsulationKey::new_from_slice(encoded)
+            .map(Self)
+            .map_err(|_| HpkeError::IncorrectInputLength(Self::size(), encoded.len()))
     }
 }
 
@@ -88,17 +80,9 @@ impl Serializable for PrivateKeyRejectNonContrib {
 
 impl Deserializable for PrivateKeyRejectNonContrib {
     fn from_bytes(encoded: &[u8]) -> Result<Self, HpkeError> {
-        // Check the input buf length is correct and error if not
-        enforce_equal_len(Self::OutputSize::USIZE, encoded.len())?;
-
-        // Copy to a fixed-size array
-        let mut arr = [0u8; Self::OutputSize::USIZE];
-        arr.copy_from_slice(encoded);
-
-        let sk = PrivateKeyRejectNonContrib(arr.into());
-        arr.zeroize();
-
-        Ok(sk)
+        x_wing::DecapsulationKeyRejectNonContrib::new_from_slice(encoded)
+            .map(Self)
+            .map_err(|_| HpkeError::IncorrectInputLength(Self::size(), encoded.len()))
     }
 }
 
