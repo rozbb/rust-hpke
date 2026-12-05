@@ -78,7 +78,7 @@ serde_json = "1.0"
 
 [[example]]
 name = "client_server"
-required-features = ["getrandom", "x25519", "chacha"]
+required-features = ["getrandom", "mlkem", "chacha"]
 
 [[example]]
 name = "agility"
