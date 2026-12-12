@@ -2,7 +2,7 @@
 
 use crate::{
     HpkeError,
-    aead::{Aead, AeadCtx},
+    aead::{Aead, AeadCtx, ExportOnlyAead},
     kdf::{KdfTrait, VERSION_LABEL},
     kem::{Kem as KemTrait, SharedSecret},
     op_mode::OpMode,
@@ -133,7 +133,13 @@ where
     let mut key = crate::aead::AeadKey::<A>::default();
     let key_len = key.0.len();
     let mut base_nonce = crate::aead::AeadNonce::<A>::default();
-    let base_nonce_len = base_nonce.0.len();
+    // The export-only AEAD has Nn = 0. Its inert AeadImpl has a bigger nonce type, but none of
+    // those bytes are derived
+    let base_nonce_len = if A::AEAD_ID == ExportOnlyAead::AEAD_ID {
+        0
+    } else {
+        base_nonce.0.len()
+    };
     let mut exporter_secret = <ExporterSecret<Kdf> as Default>::default();
     let exporter_secret_len = exporter_secret.0.len();
 
@@ -149,9 +155,7 @@ where
     key.0.copy_from_slice(&digest[cursor..cursor + key_len]);
     cursor += key_len;
 
-    base_nonce
-        .0
-        .copy_from_slice(&digest[cursor..cursor + base_nonce_len]);
+    base_nonce.0[..base_nonce_len].copy_from_slice(&digest[cursor..cursor + base_nonce_len]);
     cursor += base_nonce_len;
 
     exporter_secret

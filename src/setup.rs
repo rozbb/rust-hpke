@@ -491,6 +491,120 @@ mod test {
         );
     }
 
+    /// RFC 9180 §7.3: the export-only AEAD has `Nk = Nn = 0`. Setup must work with every KDF, and
+    /// the sender and receiver must derive the same exporter secret.
+    #[cfg(all(feature = "x25519", feature = "shake"))]
+    mod export_only_tests {
+        use super::*;
+        use crate::{
+            Deserializable,
+            aead::ExportOnlyAead,
+            kdf::{Kdf as KdfTrait, KdfShake128, KdfShake256, KdfTurboShake128, KdfTurboShake256},
+            kem::X25519HkdfSha256,
+            op_mode::{OpModeR, OpModeS},
+        };
+        use hex_literal::hex;
+
+        type Kem = X25519HkdfSha256;
+
+        macro_rules! test_export_only_setup {
+            ($test_name:ident, $kdf_ty:ty) => {
+                #[test]
+                fn $test_name() {
+                    type Kdf = $kdf_ty;
+
+                    let mut csprng = rand::rng();
+                    let info = b"export-only setup";
+                    let (sk_recip, pk_recip) = Kem::gen_keypair_with_rng(&mut csprng);
+
+                    let (encapped_key, sender_ctx) =
+                        setup_sender_with_rng::<ExportOnlyAead, Kdf, Kem>(
+                            &OpModeS::Base,
+                            &pk_recip,
+                            &info[..],
+                            &mut csprng,
+                        )
+                        .unwrap();
+                    let receiver_ctx = setup_receiver::<ExportOnlyAead, Kdf, Kem>(
+                        &OpModeR::Base,
+                        &sk_recip,
+                        &encapped_key,
+                        &info[..],
+                    )
+                    .unwrap();
+
+                    // Both sides export the same secret, and it depends on the exporter context
+                    let mut sender_secret = [0u8; 64];
+                    let mut receiver_secret = [0u8; 64];
+                    sender_ctx.export(b"ctx", &mut sender_secret).unwrap();
+                    receiver_ctx.export(b"ctx", &mut receiver_secret).unwrap();
+                    assert_eq!(sender_secret, receiver_secret);
+
+                    let mut other_secret = [0u8; 64];
+                    receiver_ctx
+                        .export(b"other ctx", &mut other_secret)
+                        .unwrap();
+                    assert_ne!(receiver_secret, other_secret);
+                }
+            };
+        }
+
+        test_export_only_setup!(test_export_only_setup_hkdf_sha256, HkdfSha256);
+        test_export_only_setup!(test_export_only_setup_shake128, KdfShake128);
+        test_export_only_setup!(test_export_only_setup_shake256, KdfShake256);
+        test_export_only_setup!(test_export_only_setup_turboshake128, KdfTurboShake128);
+        test_export_only_setup!(test_export_only_setup_turboshake256, KdfTurboShake256);
+
+        /// Receives a context that was made by Go 1.27's `crypto/hpke` (base mode, empty info) and
+        /// checks the exported secrets against what Go exported
+        fn check_go_export<Kdf: KdfTrait>(
+            sk_recip: &[u8],
+            encapped_key: &[u8],
+            export_empty: &[u8],
+            export_ctx: &[u8],
+        ) {
+            let sk_recip = <Kem as KemTrait>::PrivateKey::from_bytes(sk_recip).unwrap();
+            let encapped_key = <Kem as KemTrait>::EncappedKey::from_bytes(encapped_key).unwrap();
+            let ctx = setup_receiver::<ExportOnlyAead, Kdf, Kem>(
+                &OpModeR::Base,
+                &sk_recip,
+                &encapped_key,
+                b"",
+            )
+            .unwrap();
+
+            let mut secret = [0u8; 32];
+            ctx.export(b"", &mut secret).unwrap();
+            assert_eq!(secret, export_empty);
+            ctx.export(b"ctx", &mut secret).unwrap();
+            assert_eq!(secret, export_ctx);
+        }
+
+        /// Known-answer test: X25519, SHAKE128, export-only. Values from Go 1.27 `crypto/hpke`
+        /// (KEM 0x0020, KDF 0x0010, AEAD 0xFFFF).
+        #[test]
+        fn test_export_only_kat_shake128() {
+            check_go_export::<KdfShake128>(
+                &hex!("c8cb58308f35dc131ed4c34f4d8c6431f54b4ad0514f6c9ef5ac26e7b65e866b"),
+                &hex!("b7ef75756dbd0698edffb5c68f403719d74704504baa0c09672c3ab34fbd6d43"),
+                &hex!("520684edab255e4e5db0754968529f0143e4687b331f2c7c5f227a717d9028c5"),
+                &hex!("da14c0b3f665efb078e71544f94784c2b3bf1d319752a82b66c3f84cbec06efc"),
+            );
+        }
+
+        /// Known-answer test: X25519, SHAKE256, export-only. Values from Go 1.27 `crypto/hpke`
+        /// (KEM 0x0020, KDF 0x0011, AEAD 0xFFFF).
+        #[test]
+        fn test_export_only_kat_shake256() {
+            check_go_export::<KdfShake256>(
+                &hex!("a0e632d9a49ff38a9e33de3aad7a7adfd8d7a6bfbd2a5722f7943eab4f408960"),
+                &hex!("a8c71ecb3ffa47a2dd759b50074da80dd325e64853591693359364c34b028768"),
+                &hex!("b368dfa3ee8e8d2e21d11263bcac6e5e4c9fd26731ef96e065457de121acab9d"),
+                &hex!("80cb0e582049b862d8fb6ca16a7979e9f50881cd49bb7238cb3b13fad4d6a99e"),
+            );
+        }
+    }
+
     #[cfg(all(feature = "mlkem", feature = "x25519", feature = "chacha"))]
     mod xwing_tests {
         use super::*;
