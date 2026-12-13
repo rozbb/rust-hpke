@@ -585,7 +585,7 @@ mod test {
     #[cfg(feature = "alloc")]
     macro_rules! test_exportonly_panics {
         ($test_name1:ident, $test_name2:ident, $kdf_ty:ty, $kem_ty:ty) => {
-            #[should_panic]
+            #[should_panic(expected = "export-only")]
             #[test]
             fn $test_name1() {
                 type Kem = $kem_ty;
@@ -598,7 +598,7 @@ mod test {
                 let _ = sender_ctx.seal(plaintext, b"");
             }
 
-            #[should_panic]
+            #[should_panic(expected = "export-only")]
             #[test]
             fn $test_name2() {
                 type Kem = $kem_ty;
