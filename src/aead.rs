@@ -277,18 +277,24 @@ impl<A: Aead, Kdf: KdfTrait, Kem: KemTrait> AeadCtxR<A, Kdf, Kem> {
 
     /// Decrypts the data in `buffer`, taking the authentication tag as a separate input
     ///
-    /// Return Value
-    /// ============
+    /// # Return Value
     /// Returns `Ok(())` on success. If this context has been used for so many encryptions that the
     /// sequence number overflowed, returns `Err(HpkeError::MessageLimitReached)`. If this happens,
     /// `ciphertext` will be unmodified. If the tag fails to validate, returns
     /// `Err(HpkeError::OpenError)`. If this happens, `ciphertext` is in an undefined state.
+    ///
+    /// # Panics
+    /// Panics if `A` is `ExportOnlyAead`.
     pub fn open_inout_detached(
         &mut self,
         buffer: InOutBuf<'_, '_, u8>,
         aad: &[u8],
         tag: &AeadTag<A>,
     ) -> Result<(), HpkeError> {
+        if A::AEAD_ID == ExportOnlyAead::AEAD_ID {
+            panic!("Cannot decrypt with an export-only encryption context!");
+        }
+
         if self.0.overflowed {
             // If the sequence counter overflowed, we've been used for too long. Shut down.
             Err(HpkeError::MessageLimitReached)
@@ -318,13 +324,19 @@ impl<A: Aead, Kdf: KdfTrait, Kem: KemTrait> AeadCtxR<A, Kdf, Kem> {
 
     /// Opens the given ciphertext and returns a plaintext
     ///
-    /// Return Value
-    /// ============
+    /// # Return Value
     /// Returns `Ok(())` on success. If this context has been used for so many encryptions that the
     /// sequence number overflowed, returns `Err(HpkeError::MessageLimitReached)`. If the tag fails
     /// to validate, returns `Err(HpkeError::OpenError)`.
+    ///
+    /// # Panics
+    /// Panics if `A` is `ExportOnlyAead`.
     #[cfg(feature = "alloc")]
     pub fn open(&mut self, ciphertext: &[u8], aad: &[u8]) -> Result<crate::Vec<u8>, HpkeError> {
+        if A::AEAD_ID == ExportOnlyAead::AEAD_ID {
+            panic!("Cannot decrypt with an export-only encryption context!");
+        }
+
         // Make sure the auth'd ciphertext is long enough to contain a tag. If it isn't, it's
         // certainly not valid.
 
@@ -393,17 +405,23 @@ impl<A: Aead, Kdf: KdfTrait, Kem: KemTrait> AeadCtxS<A, Kdf, Kem> {
 
     /// Encrypts the data in `buffer`, returning the resulting authentication tag
     ///
-    /// Return Value
-    /// ============
+    /// # Return Value
     /// Returns `Ok(tag)` on success.  If this context has been used for so many encryptions that
     /// the sequence number overflowed, returns `Err(HpkeError::MessageLimitReached)`. If this
     /// happens, `plaintext` will be unmodified. If an error happened during encryption, returns
     /// `Err(HpkeError::SealError)`. If this happens, the contents of `plaintext` is undefined.
+    ///
+    /// # Panics
+    /// Panics if `A` is `ExportOnlyAead`.
     pub fn seal_inout_detached(
         &mut self,
         buffer: InOutBuf<'_, '_, u8>,
         aad: &[u8],
     ) -> Result<AeadTag<A>, HpkeError> {
+        if A::AEAD_ID == ExportOnlyAead::AEAD_ID {
+            panic!("Cannot encrypt with an export-only encryption context!");
+        }
+
         if self.0.overflowed {
             // If the sequence counter overflowed, we've been used for far too long. Shut down.
             Err(HpkeError::MessageLimitReached)
@@ -429,13 +447,19 @@ impl<A: Aead, Kdf: KdfTrait, Kem: KemTrait> AeadCtxS<A, Kdf, Kem> {
 
     /// Seals the given plaintext and returns the ciphertext
     ///
-    /// Return Value
-    /// ============
+    /// # Return Value
     /// Returns `Ok(ciphertext)` on success.  If this context has been used for so many encryptions
     /// that the sequence number overflowed, returns `Err(HpkeError::MessageLimitReached)`. If an
     /// error happened during encryption, returns `Err(HpkeError::SealError)`.
+    ///
+    /// # Panics
+    /// Panics if `A` is `ExportOnlyAead`.
     #[cfg(feature = "alloc")]
     pub fn seal(&mut self, plaintext: &[u8], aad: &[u8]) -> Result<crate::Vec<u8>, HpkeError> {
+        if A::AEAD_ID == ExportOnlyAead::AEAD_ID {
+            panic!("Cannot encrypt with an export-only encryption context!");
+        }
+
         let msg_len = plaintext.len();
         let tag_len = AeadTag::<A>::size();
 
@@ -561,7 +585,7 @@ mod test {
     #[cfg(feature = "alloc")]
     macro_rules! test_exportonly_panics {
         ($test_name1:ident, $test_name2:ident, $kdf_ty:ty, $kem_ty:ty) => {
-            #[should_panic]
+            #[should_panic(expected = "export-only")]
             #[test]
             fn $test_name1() {
                 type Kem = $kem_ty;
@@ -574,7 +598,7 @@ mod test {
                 let _ = sender_ctx.seal(plaintext, b"");
             }
 
-            #[should_panic]
+            #[should_panic(expected = "export-only")]
             #[test]
             fn $test_name2() {
                 type Kem = $kem_ty;

@@ -6,8 +6,8 @@ use aead::{
 };
 use hybrid_array::typenum;
 
-/// An inert underlying Aead implementation. The open/seal routines panic. The `new()` function
-/// returns an `EmptyAeadImpl`, and that is all of the functionality this struct has.
+/// A dummy AEAD. All `open`/`seal` routines panic. The `new()` function returns an `EmptyAeadImpl`,
+/// and that is all of the functionality this struct has.
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct EmptyAeadImpl;
@@ -15,9 +15,7 @@ pub struct EmptyAeadImpl;
 impl BaseAeadCore for EmptyAeadImpl {
     const TAG_POSITION: TagPosition = TagPosition::Postfix;
 
-    // The nonce size has to be bigger than the sequence size (currently u64), otherwise we get an
-    // underflow error on seal()/open() before we can even panic
-    type NonceSize = typenum::U128;
+    type NonceSize = typenum::U0;
     type TagSize = typenum::U0;
 }
 
@@ -55,7 +53,7 @@ impl BaseKeyInit for EmptyAeadImpl {
 
 /// An AEAD which can **only** be used for its `export()` function. The `open()` and `seal()`
 /// methods on an `AeadCtxR` or `AeadCtxS` which uses this AEAD underlyingly **will panic** if you
-/// call them
+/// call them.
 pub struct ExportOnlyAead;
 
 impl Aead for ExportOnlyAead {

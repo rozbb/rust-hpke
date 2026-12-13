@@ -2,15 +2,15 @@
 
 use crate::{
     HpkeError,
-    aead::{Aead, AeadCtx},
+    aead::{Aead, AeadCtx, AeadKey, AeadNonce},
     kdf::{KdfTrait, VERSION_LABEL},
     kem::{Kem as KemTrait, SharedSecret},
     op_mode::OpMode,
-    setup::ExporterSecret,
+    setup::{ExporterSecret, ExporterSecretSize},
     util::{KemSuiteId, full_suite_id, write_u16_be},
 };
 
-use hybrid_array::{Array, ArraySize};
+use hybrid_array::{Array, ArraySize, typenum::Unsigned};
 use shake::digest::{ExtendableOutput, XofReader};
 
 // §4.1 in https://datatracker.ietf.org/doc/html/draft-ietf-hpke-hpke-02
@@ -129,13 +129,9 @@ where
         info,
     ];
 
-    // Make buffers for the values we need to derive
-    let mut key = crate::aead::AeadKey::<A>::default();
-    let key_len = key.0.len();
-    let mut base_nonce = crate::aead::AeadNonce::<A>::default();
-    let base_nonce_len = base_nonce.0.len();
-    let mut exporter_secret = <ExporterSecret<Kdf> as Default>::default();
-    let exporter_secret_len = exporter_secret.0.len();
+    let key_len = <A::AeadImpl as aead::KeySizeUser>::KeySize::USIZE;
+    let base_nonce_len = <A::AeadImpl as aead::AeadCore>::NonceSize::USIZE;
+    let exporter_secret_len = ExporterSecretSize::<Kdf>::USIZE;
 
     // We can't make an array with length Nk + Nn + Nh, so we make an array with the maximum
     // possible length, and slice it
@@ -144,21 +140,19 @@ where
 
     labeled_derive::<H>(&suite_id, secrets, b"secret", context, digest);
 
-    // Copy the secret bytes into the appropriate places
-    let mut cursor = 0;
-    key.0.copy_from_slice(&digest[cursor..cursor + key_len]);
-    cursor += key_len;
+    let (key, rest) = digest.split_at(key_len);
+    let (base_nonce, rest) = rest.split_at(base_nonce_len);
+    let (exporter_secret, _) = rest.split_at(exporter_secret_len);
 
-    base_nonce
-        .0
-        .copy_from_slice(&digest[cursor..cursor + base_nonce_len]);
-    cursor += base_nonce_len;
-
-    exporter_secret
-        .0
-        .copy_from_slice(&digest[cursor..cursor + exporter_secret_len]);
-
-    AeadCtx::new(&key, base_nonce, exporter_secret)
+    AeadCtx::new(
+        &AeadKey(key.try_into().expect("key is the right len")),
+        AeadNonce(base_nonce.try_into().expect("base_nonce is the right len")),
+        ExporterSecret(
+            exporter_secret
+                .try_into()
+                .expect("exporter_secret is the right len"),
+        ),
+    )
 }
 
 // https://datatracker.ietf.org/doc/html/draft-ietf-hpke-hpke-02#section-7.1.3-9
