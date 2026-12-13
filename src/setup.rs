@@ -19,6 +19,9 @@ use zeroize::Zeroize;
 #[doc(hidden)]
 pub struct ExporterSecret<K: KdfTrait>(pub DigestArray<K>);
 
+// The exporter secret is the output of a LabeledExpand. Its size is Nh.
+pub(crate) type ExporterSecretSize<K> = <K as KdfTrait>::Nh;
+
 // We use this to get an empty buffer we can read secret bytes into
 impl<K: KdfTrait> Default for ExporterSecret<K> {
     fn default() -> ExporterSecret<K> {
